@@ -13,6 +13,45 @@ from typing import Iterable
 DEFAULT_DEVICE_NAME = "ELK-BLEDOB"
 INIT_COMMAND = bytes.fromhex("7e 06 83 0f 20 0c 06 00 ef")
 
+COLOR_VALUES = {
+    "red": (255, 0, 0),
+    "green": (0, 255, 0),
+    "blue": (0, 0, 255),
+    "yellow": (255, 255, 0),
+    "cyan": (0, 255, 255),
+    "magenta": (255, 0, 255),
+    "white": (255, 255, 255),
+    "warm_white": (255, 180, 80),
+    "orange": (255, 128, 0),
+    "purple": (128, 0, 255),
+    "pink": (255, 64, 160),
+}
+
+EFFECT_MODES = {
+    "jump_rgb": 0x87,
+    "jump_rgbycmw": 0x88,
+    "gradient_rgb": 0x89,
+    "gradient_rgbycmw": 0x8A,
+    "gradient_r": 0x8B,
+    "gradient_g": 0x8C,
+    "gradient_b": 0x8D,
+    "gradient_y": 0x8E,
+    "gradient_c": 0x8F,
+    "gradient_m": 0x90,
+    "gradient_w": 0x91,
+    "gradient_rg": 0x92,
+    "gradient_rb": 0x93,
+    "gradient_gb": 0x94,
+    "blink_rgbycmw": 0x95,
+    "blink_r": 0x96,
+    "blink_g": 0x97,
+    "blink_b": 0x98,
+    "blink_y": 0x99,
+    "blink_c": 0x9A,
+    "blink_m": 0x9B,
+    "blink_w": 0x9C,
+}
+
 
 def _require_byte(value: int, label: str) -> int:
     if not 0 <= value <= 255:
@@ -47,6 +86,65 @@ def build_speed_command(speed: int) -> bytes:
     if not 1 <= speed <= 100:
         raise ValueError("speed must be in range 1..100")
     return bytes([0x7E, 0x07, 0x02, speed, 0xFF, 0xFF, 0xFF, 0x00, 0xEF])
+
+
+def parse_effect_mode(value: str) -> int:
+    normalized = value.strip().lower().replace("-", "_")
+    if normalized in EFFECT_MODES:
+        return EFFECT_MODES[normalized]
+    return int(normalized, 0)
+
+
+def parse_color_value(value: str) -> tuple[int, int, int]:
+    normalized = value.strip().lower().replace("-", "_")
+    if normalized in COLOR_VALUES:
+        return COLOR_VALUES[normalized]
+    if normalized.startswith("#") and len(normalized) == 7:
+        return int(normalized[1:3], 16), int(normalized[3:5], 16), int(normalized[5:7], 16)
+    parts = [part.strip() for part in normalized.replace(";", ",").split(",")]
+    if len(parts) != 3:
+        raise ValueError(f"unknown color {value!r}")
+    return tuple(_require_byte(int(part, 0), "color channel") for part in parts)  # type: ignore[return-value]
+
+
+def normalize_action_spec(spec: str) -> str:
+    action = spec.strip().lower().replace(" ", "").replace("-", "_")
+    if action in {"on", "off"}:
+        return action
+    if ":" not in action:
+        if action in COLOR_VALUES or action.startswith("#"):
+            action = f"color:{action}"
+        elif action in EFFECT_MODES or action.startswith("0x"):
+            action = f"effect:{action}"
+    if ":" not in action:
+        raise ValueError(f"unknown action {spec!r}; use color:<name|#rrggbb|r,g,b>, effect:<name|0x87..0x9c>, on, or off")
+
+    kind, value = action.split(":", 1)
+    if kind in {"color", "rgb"}:
+        red, green, blue = parse_color_value(value)
+        return f"color:{red},{green},{blue}"
+    if kind in {"effect", "mode"}:
+        mode = parse_effect_mode(value)
+        if not 0x87 <= mode <= 0x9C:
+            raise ValueError("effect mode must be in range 0x87..0x9c")
+        return f"effect:0x{mode:02x}"
+    raise ValueError(f"unknown action kind {kind!r}")
+
+
+def build_action_commands(spec: str) -> list[bytes]:
+    action = normalize_action_spec(spec)
+    if action == "on":
+        return [build_power_command(True)]
+    if action == "off":
+        return [build_power_command(False)]
+
+    kind, value = action.split(":", 1)
+    if kind == "color":
+        red, green, blue = parse_color_value(value)
+        return [build_color_command(red, green, blue)]
+    if kind == "effect":
+        return [build_effect_command(parse_effect_mode(value))]
+    raise ValueError(f"unknown action {spec!r}")
 
 
 @dataclass(frozen=True)

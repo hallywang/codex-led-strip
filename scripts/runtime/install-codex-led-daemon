@@ -5,8 +5,9 @@ DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PLIST="$HOME/Library/LaunchAgents/local.codexled.daemon.plist"
 PYTHON="$DIR/.venv/bin/python"
 DAEMON="$DIR/codex_led_daemon.py"
+LOG_DIR="$DIR/logs"
 
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.codex"
+mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
 
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,9 +27,9 @@ cat > "$PLIST" <<EOF
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>$HOME/.codex/led-daemon.stdout.log</string>
+  <string>$LOG_DIR/led-daemon.stdout.log</string>
   <key>StandardErrorPath</key>
-  <string>$HOME/.codex/led-daemon.stderr.log</string>
+  <string>$LOG_DIR/led-daemon.stderr.log</string>
 </dict>
 </plist>
 EOF

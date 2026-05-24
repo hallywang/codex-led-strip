@@ -9,10 +9,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ledctl import normalize_action_spec
+
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_RAINBOW_MODE = "0x87"
-DEFAULT_ENV_FILE = Path.home() / ".codex" / "led.env"
+DEFAULT_RAINBOW_MODE = "0x8a"
+DEFAULT_DONE_STATE = "color:green"
+DEFAULT_ENV_FILE = ROOT / "led.env"
 
 
 def load_env_file(path: Path = DEFAULT_ENV_FILE) -> None:
@@ -55,12 +58,28 @@ def build_ledctl_args(state: str) -> list[str]:
 
     normalized = state.lower()
     if normalized in {"working", "start", "started", "busy", "running"}:
-        return base + ["effect", os.environ.get("CODEX_LED_RAINBOW_MODE", DEFAULT_RAINBOW_MODE)]
+        state_spec = os.environ.get(
+            "CODEX_LED_WORKING_STATE",
+            f"effect:{os.environ.get('CODEX_LED_RAINBOW_MODE', DEFAULT_RAINBOW_MODE)}",
+        )
+        return base + action_to_ledctl_args(state_spec)
     if normalized in {"done", "success", "complete", "completed", "finished"}:
-        return base + ["color", "0", "255", "0"]
+        return base + action_to_ledctl_args(os.environ.get("CODEX_LED_DONE_STATE", DEFAULT_DONE_STATE))
     if normalized in {"off", "idle"}:
         return base + ["off"]
     raise SystemExit(f"Unknown notify state {state!r}. Use working, done, or off.")
+
+
+def action_to_ledctl_args(spec: str) -> list[str]:
+    action = normalize_action_spec(spec)
+    if action in {"on", "off"}:
+        return [action]
+    kind, value = action.split(":", 1)
+    if kind == "color":
+        return ["color", *value.split(",")]
+    if kind == "effect":
+        return ["effect", value]
+    raise SystemExit(f"Unknown LED action {spec!r}.")
 
 
 def main(argv: list[str] | None = None) -> int:

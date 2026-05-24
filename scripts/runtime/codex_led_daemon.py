@@ -12,21 +12,24 @@ from pathlib import Path
 from codex_led_notify import load_env_file
 from ledctl import (
     INIT_COMMAND,
-    build_color_command,
-    build_effect_command,
+    build_action_commands,
+    normalize_action_spec,
     pick_write_target,
     _import_bleak,
 )
 
 
-CODEX_HOME = Path.home() / ".codex"
-DEFAULT_REQUEST = CODEX_HOME / "led-request"
-DEFAULT_LOG = CODEX_HOME / "led-daemon.log"
-DEFAULT_RAINBOW_MODE = "0x87"
+ROOT = Path(__file__).resolve().parent
+DEFAULT_REQUEST = ROOT / "led-request"
+DEFAULT_LOG = ROOT / "logs" / "led-daemon.log"
+DEFAULT_RAINBOW_MODE = "0x8a"
+DEFAULT_WORKING_STATE = "effect:gradient_rgbycmw"
+DEFAULT_DONE_STATE = "color:green"
 
 
 def append_log(path: Path, message: str) -> None:
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(f"[{timestamp}] {message}\n")
 
@@ -41,12 +44,24 @@ def consume_request(path: Path) -> str | None:
     return request or None
 
 
-def command_for_request(request: str) -> bytes | None:
+def state_for_request(request: str) -> str | None:
     if request in {"working", "start"}:
-        return build_effect_command(int(os.environ.get("CODEX_LED_RAINBOW_MODE", DEFAULT_RAINBOW_MODE), 0))
+        return os.environ.get(
+            "CODEX_LED_WORKING_STATE",
+            f"effect:{os.environ.get('CODEX_LED_RAINBOW_MODE', DEFAULT_RAINBOW_MODE)}",
+        )
     if request in {"done", "green"}:
-        return build_color_command(0, 255, 0)
+        return os.environ.get("CODEX_LED_DONE_STATE", DEFAULT_DONE_STATE)
+    if request.startswith("action:"):
+        return request[len("action:") :].strip()
     return None
+
+
+def command_for_request(request: str) -> bytes | None:
+    state = state_for_request(request)
+    if state is None:
+        return None
+    return build_action_commands(state)[0]
 
 
 class LedSession:
@@ -98,6 +113,13 @@ class LedSession:
 
 async def run_daemon(request_path: Path, log_path: Path, interval: float) -> None:
     load_env_file()
+    try:
+        working = normalize_action_spec(state_for_request("working") or DEFAULT_WORKING_STATE)
+        done = normalize_action_spec(state_for_request("done") or DEFAULT_DONE_STATE)
+        if working == done:
+            append_log(log_path, f"warning: working and done states are identical: {working}")
+    except Exception as exc:
+        append_log(log_path, f"configuration warning: {exc}")
     session = LedSession(log_path)
     append_log(log_path, "daemon started")
     try:

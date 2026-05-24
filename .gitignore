@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+
+# Editors / IDEs
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# Build / generated files
+build/
+dist/
+*.egg-info/
+BleScan.app/
+scripts/runtime/BleScan.app/
+
+# Local runtime state and private device config
+led.env
+*.log
+*.sqlite
+*.db
+
+# Codex local runtime copies
+.codex/
+

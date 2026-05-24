@@ -4,11 +4,12 @@ set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PLIST="$HOME/Library/LaunchAgents/local.codexled.watcher.plist"
 LOG_DB="$HOME/.codex/logs_2.sqlite"
-STATE="$HOME/.codex/led-watcher-state.json"
+STATE="$DIR/led-watcher-state.json"
 PYTHON="$DIR/.venv/bin/python"
 WATCHER="$DIR/codex_led_watcher.py"
+LOG_DIR="$DIR/logs"
 
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/.codex"
+mkdir -p "$HOME/Library/LaunchAgents" "$LOG_DIR"
 
 LAST_ID="0"
 if [ -f "$LOG_DB" ]; then
@@ -34,9 +35,9 @@ cat > "$PLIST" <<EOF
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>$HOME/.codex/led-watcher.stdout.log</string>
+  <string>$LOG_DIR/led-watcher.stdout.log</string>
   <key>StandardErrorPath</key>
-  <string>$HOME/.codex/led-watcher.stderr.log</string>
+  <string>$LOG_DIR/led-watcher.stderr.log</string>
 </dict>
 </plist>
 EOF

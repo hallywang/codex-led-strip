@@ -16,8 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CODEX_HOME = Path.home() / ".codex"
 DEFAULT_DB = CODEX_HOME / "logs_2.sqlite"
-DEFAULT_STATE = CODEX_HOME / "led-watcher-state.json"
-DEFAULT_LOG = CODEX_HOME / "led-watcher.log"
+DEFAULT_STATE = ROOT / "led-watcher-state.json"
+DEFAULT_LOG = ROOT / "logs" / "led-watcher.log"
 SUBMISSION_RE = re.compile(r'submission\.id="([^"]+)"')
 
 
@@ -56,6 +56,7 @@ def load_state(path: Path) -> dict:
 
 
 def save_state(path: Path, last_id: int, seen: set[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps({"last_id": last_id, "seen": list(seen)[-200:]}, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -81,6 +82,7 @@ def fetch_rows(db_path: Path, last_id: int) -> list[tuple[int, str | None]]:
 
 def append_log(path: Path, message: str) -> None:
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(f"[{timestamp}] {message}\n")
 
