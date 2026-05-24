@@ -1,0 +1,6 @@
+interface:
+  display_name: "Codex LED 灯带"
+  short_description: "用蓝牙灯带显示 Codex 运行与完成状态"
+  default_prompt: "Use $codex-led-strip to set up my ELK-BLEDOB LED strip for Codex running and finished status lights."
+policy:
+  allow_implicit_invocation: true

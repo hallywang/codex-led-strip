@@ -1,0 +1,3 @@
+#!/bin/sh
+mkdir -p "$HOME/.codex"
+printf 'working\n' > "$HOME/.codex/led-request"
