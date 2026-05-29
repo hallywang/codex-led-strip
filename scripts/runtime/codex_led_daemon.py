@@ -27,6 +27,8 @@ DEFAULT_THINKING_STATE = "effect:gradient_rgbycmw"
 DEFAULT_WORKING_STATE = "effect:gradient_rgbycmw"
 DEFAULT_WAITING_STATE = "effect:blink_y"
 DEFAULT_DONE_STATE = "color:green"
+DEFAULT_ACTIVE_TIMEOUT_SECONDS = 30.0
+ACTIVE_REQUESTS = {"thinking", "think", "working", "doing", "tool", "start", "waiting", "approval", "permission"}
 
 
 def append_log(path: Path, message: str) -> None:
@@ -68,6 +70,18 @@ def command_for_request(request: str) -> bytes | None:
     if state is None:
         return None
     return build_action_commands(state)[0]
+
+
+def active_timeout_seconds() -> float:
+    raw_value = os.environ.get("CODEX_LED_ACTIVE_TIMEOUT_SECONDS", str(DEFAULT_ACTIVE_TIMEOUT_SECONDS))
+    try:
+        return max(0.0, float(raw_value))
+    except ValueError:
+        return DEFAULT_ACTIVE_TIMEOUT_SECONDS
+
+
+def is_active_request(request: str) -> bool:
+    return request in ACTIVE_REQUESTS
 
 
 class LedSession:
@@ -119,6 +133,7 @@ class LedSession:
 
 async def run_daemon(request_path: Path, log_path: Path, interval: float) -> None:
     load_env_file()
+    active_timeout = active_timeout_seconds()
     try:
         working = normalize_action_spec(state_for_request("working") or DEFAULT_WORKING_STATE)
         done = normalize_action_spec(state_for_request("done") or DEFAULT_DONE_STATE)
@@ -133,6 +148,7 @@ async def run_daemon(request_path: Path, log_path: Path, interval: float) -> Non
     except Exception as exc:
         append_log(log_path, f"initial connect skipped: {exc}")
 
+    active_since: float | None = None
     while True:
         request = consume_request(request_path)
         if request:
@@ -145,9 +161,22 @@ async def run_daemon(request_path: Path, log_path: Path, interval: float) -> Non
                     await session.write(command)
                     elapsed = time.monotonic() - start
                     append_log(log_path, f"{request} ok elapsed={elapsed:.3f}s")
+                    active_since = time.monotonic() if is_active_request(request) else None
                 except Exception as exc:
                     append_log(log_path, f"{request} error: {exc}")
                     await session.close()
+        elif active_since is not None and active_timeout > 0 and time.monotonic() - active_since >= active_timeout:
+            command = command_for_request("done")
+            if command is not None:
+                start = time.monotonic()
+                try:
+                    await session.write(command)
+                    elapsed = time.monotonic() - start
+                    append_log(log_path, f"active timeout -> done ok elapsed={elapsed:.3f}s timeout={active_timeout:.1f}s")
+                except Exception as exc:
+                    append_log(log_path, f"active timeout -> done error: {exc}")
+                    await session.close()
+            active_since = None
         await asyncio.sleep(interval)
 
 

@@ -26,6 +26,7 @@ DEFAULT_THINKING_STATE = "effect:gradient_rgbycmw"
 DEFAULT_WORKING_STATE = "effect:gradient_rgbycmw"
 DEFAULT_WAITING_STATE = "effect:blink_y"
 DEFAULT_DONE_STATE = "color:green"
+DEFAULT_ACTIVE_TIMEOUT_SECONDS = 30.0
 
 sys.path.insert(0, str(RUNTIME_SRC))
 from ledctl import normalize_action_spec  # noqa: E402
@@ -136,7 +137,16 @@ def stop_existing_services() -> None:
     time.sleep(1)
 
 
-def write_env(env_file: Path, address: str, name: str, thinking_state: str, working_state: str, waiting_state: str, done_state: str) -> None:
+def write_env(
+    env_file: Path,
+    address: str,
+    name: str,
+    thinking_state: str,
+    working_state: str,
+    waiting_state: str,
+    done_state: str,
+    active_timeout: float,
+) -> None:
     env_file.parent.mkdir(parents=True, exist_ok=True)
     env_file.write_text(
         f"""# Codex LED 灯带配置，由 codex-led-strip skill 自动生成。
@@ -146,6 +156,7 @@ export CODEX_LED_THINKING_STATE="{thinking_state}"
 export CODEX_LED_WORKING_STATE="{working_state}"
 export CODEX_LED_WAITING_STATE="{waiting_state}"
 export CODEX_LED_DONE_STATE="{done_state}"
+export CODEX_LED_ACTIVE_TIMEOUT_SECONDS="{active_timeout:g}"
 """,
         encoding="utf-8",
     )
@@ -351,6 +362,7 @@ def main() -> int:
     parser.add_argument("--working-state", default=DEFAULT_WORKING_STATE, help="Codex 工作中灯效，如 effect:gradient_rgbycmw、effect:0x8a、color:blue。")
     parser.add_argument("--waiting-state", default=DEFAULT_WAITING_STATE, help="Codex 等待权限确认时的灯效。")
     parser.add_argument("--done-state", default=DEFAULT_DONE_STATE, help="Codex 完成后灯效，如 color:green、effect:blink_g、off。")
+    parser.add_argument("--active-timeout", type=float, default=DEFAULT_ACTIVE_TIMEOUT_SECONDS, help="thinking/working/waiting 无后续 hook 时自动切回 done 的秒数；0 表示禁用。")
     parser.add_argument("--rainbow-mode", help="兼容旧参数；等同于 --working-state effect:<mode>。")
     parser.add_argument("--scan-timeout", type=int, default=10)
     parser.add_argument("--hooks-file", type=Path, default=Path.home() / ".codex" / "hooks.json")
@@ -371,6 +383,7 @@ def main() -> int:
         print(f"工作中灯效：{working_state}")
         print(f"等待确认灯效：{waiting_state}")
         print(f"完成后灯效：{done_state}")
+        print(f"主动状态超时：{args.active_timeout:g} 秒")
         return 0
 
     config_backup = backup_config(Path.home() / ".codex" / "config.toml")
@@ -394,7 +407,7 @@ def main() -> int:
             address = existing
             print(str(exc))
             print(f"未扫描到新广播，沿用已有 UUID：{address}")
-    write_env(args.env_file, address, args.name, thinking_state, working_state, waiting_state, done_state)
+    write_env(args.env_file, address, args.name, thinking_state, working_state, waiting_state, done_state, args.active_timeout)
     uninstall_legacy_watcher(args.install_dir)
     remove_legacy_runtime_files(args.install_dir)
     install_launchd(args.install_dir)
@@ -408,6 +421,7 @@ def main() -> int:
     print(f"工作中灯效：{working_state}")
     print(f"等待确认灯效：{waiting_state}")
     print(f"完成后灯效：{done_state}")
+    print(f"主动状态超时：{args.active_timeout:g} 秒")
     print(f"配置文件：{args.env_file}")
     print(f"运行目录：{args.install_dir}")
     print("提示：Codex hooks 需要在 Codex 中 review/trust；当前会话可能需要重启或开启新会话后生效。")

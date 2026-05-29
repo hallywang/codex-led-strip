@@ -82,6 +82,7 @@ python3 scripts/setup_codex_led.py \
   --working-state effect:gradient_rgbycmw \
   --waiting-state effect:blink_y \
   --done-state color:green \
+  --active-timeout 30 \
   --scan-timeout 10
 ```
 
@@ -100,6 +101,7 @@ export CODEX_LED_THINKING_STATE="effect:gradient_rgbycmw"
 export CODEX_LED_WORKING_STATE="effect:gradient_rgbycmw"
 export CODEX_LED_WAITING_STATE="effect:blink_y"
 export CODEX_LED_DONE_STATE="color:green"
+export CODEX_LED_ACTIVE_TIMEOUT_SECONDS="30"
 ```
 
 各状态都可以设成颜色、内置灯效、开灯或关灯：
@@ -109,9 +111,12 @@ export CODEX_LED_THINKING_STATE="effect:gradient_rgbycmw"
 export CODEX_LED_WORKING_STATE="effect:blink_rgbycmw"
 export CODEX_LED_WAITING_STATE="color:yellow"
 export CODEX_LED_DONE_STATE="effect:gradient_g"
+export CODEX_LED_ACTIVE_TIMEOUT_SECONDS="30"
 ```
 
 如果 working 和 done 配置成相同效果，安装脚本和 daemon 日志会提醒，因为任务开始和结束时灯带不会有明显变化。
+
+`CODEX_LED_ACTIVE_TIMEOUT_SECONDS` 是手动停止的保底机制：如果 Codex 进入 `thinking`、`working` 或 `waiting` 后没有收到后续 hook，daemon 会在这个秒数后自动切回 done。设为 `0` 可以禁用。
 
 ## 支持的颜色
 
@@ -256,6 +261,8 @@ python3 scripts/test_led_states.py --run --custom color:#00ff00 --custom effect:
 `led-working` 和 `led-done` 不直接连接蓝牙，只写入 `~/.codex/codexled/led-request`，因此命令会立刻返回。
 
 `local.codexled.daemon` 常驻运行并保持 BLE 连接，收到状态请求后发送对应灯效命令。当前支持的 Codex 状态请求包括 `thinking`、`working`、`waiting`、`done`，也支持手动写入 `action:<颜色或灯效>` 直接测试指定效果。
+
+Codex 当前 hooks 没有单独的“用户手动停止/取消”事件。为了避免手动停止后灯带一直停在思考中或工作中，daemon 会对 `thinking`、`working`、`waiting` 启用主动状态超时，默认 30 秒无后续 hook 就自动切回 done。
 
 `~/.codex/hooks.json` 让 Codex lifecycle hooks 调用 `~/.codex/codexled/codex_led_hook.py`。hook 脚本不直接连蓝牙，只按事件写入状态请求：
 

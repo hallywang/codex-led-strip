@@ -48,10 +48,12 @@ python3 scripts/setup_codex_led.py --address XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXX
 Use a different device name or state effects:
 
 ```bash
-python3 scripts/setup_codex_led.py --name ELK-BLEDOB --thinking-state effect:gradient_rgbycmw --working-state effect:blink_rgbycmw --waiting-state effect:blink_y --done-state color:green
+python3 scripts/setup_codex_led.py --name ELK-BLEDOB --thinking-state effect:gradient_rgbycmw --working-state effect:blink_rgbycmw --waiting-state effect:blink_y --done-state color:green --active-timeout 30
 ```
 
 Supported state values include `color:green`, `color:#00ff00`, `color:0,255,0`, `effect:gradient_rgbycmw`, `effect:0x8a`, `on`, and `off`. The root `README.md` contains the full color and effect list.
+
+`--active-timeout` is a fallback for manual stop/cancel. Codex hooks do not currently expose a dedicated user-cancel event, so the daemon automatically switches active states (`thinking`, `working`, `waiting`) back to done when no later hook arrives before this timeout. `0` disables this fallback.
 
 ## After Setup
 
@@ -75,6 +77,7 @@ Expected behavior:
 - `PreToolUse` should trigger `working`.
 - `PermissionRequest` should trigger `waiting`.
 - `Stop` should trigger `done`.
+- Manual stop/cancel may not trigger `Stop`; the active timeout should eventually switch the LED back to done.
 - If manual scripts work but hooks do not, tell the user to review/trust hooks in Codex and restart Codex Desktop or start a new session.
 
 ## Troubleshooting
