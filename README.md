@@ -2,15 +2,17 @@
 
 用 ELK-BLEDOB / LotusLamp / 宝莲灯 Pro 类蓝牙 BLE 灯带显示 Codex Desktop 的工作状态。
 
-- Codex 开始处理任务时：灯带进入七色渐变/闪烁效果。
-- Codex 完成任务时：灯带切到配置好的完成状态。
+- Codex 收到用户 prompt 时：灯带进入配置好的思考中状态。
+- Codex 调用工具干活时：灯带进入配置好的工作中状态。
+- Codex 等待用户权限确认时：灯带进入配置好的等待状态。
+- Codex 完成 turn 时：灯带切到配置好的完成状态。
 - 状态切换走常驻 BLE daemon，避免每次命令都重新连接蓝牙导致的 10 秒级延迟。
 
 ## 适用场景
 
 这个仓库是一个 Codex skill。适合希望把蓝牙灯带当作 Codex 工作状态灯的人，尤其是使用 `ELK-BLEDOB`、LotusLamp 或宝莲灯 Pro App 能控制的 BLE 灯带。
 
-当前实现主要面向 macOS，因为它依赖 CoreBluetooth 扫描工具、`launchctl` 和 Codex Desktop 的本地 notify 配置。
+当前实现主要面向 macOS，因为它依赖 CoreBluetooth 扫描工具、`launchctl` 和 Codex Desktop hooks。
 
 ## 目录结构
 
@@ -55,11 +57,13 @@ python3 scripts/setup_codex_led.py
 4. 扫描名称包含 `ELK-BLEDOB` 的灯带
 5. 写入 `~/.codex/codexled/led.env`
 6. 安装常驻 BLE daemon：`local.codexled.daemon`
-7. 安装 Codex watcher：`local.codexled.watcher`
-8. 配置 Codex turn-ended notify，让任务结束时写入 `done` LED 请求，并保留安装前已有的 notify 命令
+7. 写入 `~/.codex/hooks.json`，用 Codex lifecycle hooks 驱动状态变化
+8. 备份 `~/.codex/config.toml`，如果里面有旧版 LED notify 包装则移除，保留原有 notify 链
 9. 发送一次 `working -> done` 冒烟测试
 
 首次扫描时，macOS 可能会弹出蓝牙权限提示，请允许 `BleScan.app` 使用蓝牙。
+
+安装后 Codex 可能会提示 review/trust 新增的 hooks。需要在 Codex 里点击授权/信任这些钩子，否则 `~/.codex/hooks.json` 已经写入也不会被当前会话执行。当前 Codex 会话如果是在安装前启动的，通常需要重启 Codex Desktop 或新开会话后才会加载新的 hooks。
 
 ## 已知 UUID 时跳过扫描
 
@@ -74,7 +78,9 @@ python3 scripts/setup_codex_led.py --address XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXX
 ```bash
 python3 scripts/setup_codex_led.py \
   --name ELK-BLEDOB \
+  --thinking-state effect:gradient_rgbycmw \
   --working-state effect:gradient_rgbycmw \
+  --waiting-state effect:blink_y \
   --done-state color:green \
   --scan-timeout 10
 ```
@@ -85,19 +91,23 @@ python3 scripts/setup_codex_led.py \
 python3 scripts/setup_codex_led.py --rainbow-mode 0x8a
 ```
 
-## 自定义 working / done 灯效
+## 自定义状态灯效
 
 安装脚本会把状态写进 `~/.codex/codexled/led.env`：
 
 ```bash
+export CODEX_LED_THINKING_STATE="effect:gradient_rgbycmw"
 export CODEX_LED_WORKING_STATE="effect:gradient_rgbycmw"
+export CODEX_LED_WAITING_STATE="effect:blink_y"
 export CODEX_LED_DONE_STATE="color:green"
 ```
 
-两者都可以设成颜色、内置灯效、开灯或关灯：
+各状态都可以设成颜色、内置灯效、开灯或关灯：
 
 ```bash
+export CODEX_LED_THINKING_STATE="effect:gradient_rgbycmw"
 export CODEX_LED_WORKING_STATE="effect:blink_rgbycmw"
+export CODEX_LED_WAITING_STATE="color:yellow"
 export CODEX_LED_DONE_STATE="effect:gradient_g"
 ```
 
@@ -180,19 +190,26 @@ cat ~/.codex/codexled/led.env
 ~/.codex/codexled/led-done
 ```
 
+手动模拟 Codex hooks：
+
+```bash
+printf '{"hook_event_name":"UserPromptSubmit","turn_id":"manual"}' | ~/.codex/codexled/.venv/bin/python ~/.codex/codexled/codex_led_hook.py
+printf '{"hook_event_name":"PreToolUse","turn_id":"manual"}' | ~/.codex/codexled/.venv/bin/python ~/.codex/codexled/codex_led_hook.py
+printf '{"hook_event_name":"PermissionRequest","turn_id":"manual"}' | ~/.codex/codexled/.venv/bin/python ~/.codex/codexled/codex_led_hook.py
+printf '{"hook_event_name":"Stop","turn_id":"manual"}' | ~/.codex/codexled/.venv/bin/python ~/.codex/codexled/codex_led_hook.py
+```
+
 查看日志：
 
 ```bash
 tail -f ~/.codex/codexled/logs/led-daemon.log
-tail -f ~/.codex/codexled/logs/led-watcher.log
-tail -f ~/.codex/codexled/logs/led-notify.log
+tail -f ~/.codex/codexled/logs/led-hook.log
 ```
 
 检查 launchd 服务：
 
 ```bash
 launchctl print "gui/$(id -u)/local.codexled.daemon" | grep 'state ='
-launchctl print "gui/$(id -u)/local.codexled.watcher" | grep 'state ='
 ```
 
 ## 测试颜色和灯效枚举
@@ -238,13 +255,20 @@ python3 scripts/test_led_states.py --run --custom color:#00ff00 --custom effect:
 
 `led-working` 和 `led-done` 不直接连接蓝牙，只写入 `~/.codex/codexled/led-request`，因此命令会立刻返回。
 
-`local.codexled.daemon` 常驻运行并保持 BLE 连接，收到 `working` 请求后发送配置好的工作中命令，收到 `done` 请求后发送配置好的完成命令。
+`local.codexled.daemon` 常驻运行并保持 BLE 连接，收到状态请求后发送对应灯效命令。当前支持的 Codex 状态请求包括 `thinking`、`working`、`waiting`、`done`，也支持手动写入 `action:<颜色或灯效>` 直接测试指定效果。
 
-`local.codexled.watcher` 监听 Codex 本地日志，发现新的用户任务后写入 `working` 请求。Codex 的 turn-ended notify 脚本在任务完成时写入 `done` 请求。
+`~/.codex/hooks.json` 让 Codex lifecycle hooks 调用 `~/.codex/codexled/codex_led_hook.py`。hook 脚本不直接连蓝牙，只按事件写入状态请求：
 
-安装脚本会读取安装前已有的 `~/.codex/config.toml` 里的完整 `notify` 配置，并把它作为 previous notify 继续调用；这个 skill 只负责在这条链路前面增加 LED hook，不应该吞掉或替换用户已有的 Codex 原生 notify、自定义声音脚本或其他通知命令。
+| Codex 事件 | LED 请求 | 含义 |
+| --- | --- | --- |
+| `UserPromptSubmit` | `thinking` | 收到用户 prompt，尚未开始工具调用 |
+| `PreToolUse` | `working` | 准备调用工具，进入干活状态 |
+| `PermissionRequest` | `waiting` | 等待用户权限确认 |
+| `Stop` | `done` | turn 完成 |
 
-如果安装后当前会话完成时没有切到 done 状态，但手动运行 `~/.codex/codexled/codex-led-done-hook.sh` 正常，通常是 Codex Desktop 还在使用启动时加载的旧 notify 配置。重启 Codex Desktop 或开启新会话后再测试。
+安装脚本不再把 LED 逻辑写入 `~/.codex/config.toml`。它只会先备份 `config.toml`，并在检测到旧版 LED notify 包装时把它移除，恢复原有 notify 链。
+
+Codex hooks 需要在 Codex 里 review/trust。安装后如果没有触发，请先在 Codex 里检查 hooks 信任状态，点击授权/信任钩子；如果当前会话早于安装动作启动，再重启 Codex Desktop 或开启新会话。
 
 ## 故障排查
 
@@ -261,18 +285,17 @@ python3 scripts/test_led_states.py --run --custom color:#00ff00 --custom effect:
 tail -50 ~/.codex/codexled/logs/led-daemon.log
 ```
 
-Codex 完成后灯带没切换时：
+Codex 运行时灯带没切换时：
 
 ```bash
-tail -50 ~/.codex/codexled/logs/led-notify.log
+tail -50 ~/.codex/codexled/logs/led-hook.log
 ```
 
-同时确认 `~/.codex/config.toml` 里存在 `notify = ...` 配置。如果你原本有自定义 notify，安装后应该被作为 previous notify 保留。
+同时确认 `~/.codex/hooks.json` 存在，并且 Codex 已经授权/信任这些 hooks。若手动模拟 hooks 能让灯变化，但真实 Codex 任务没有日志，通常是当前会话还没加载或还没信任 hooks，需要重启 Codex Desktop 或新开会话。
 
 ## 卸载
 
 ```bash
-~/.codex/codexled/uninstall-codex-led-watcher
 ~/.codex/codexled/uninstall-codex-led-daemon
 rm -rf ~/.codex/codexled
 ```

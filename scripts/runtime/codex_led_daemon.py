@@ -9,7 +9,7 @@ import os
 import time
 from pathlib import Path
 
-from codex_led_notify import load_env_file
+from codex_led_config import load_env_file
 from ledctl import (
     INIT_COMMAND,
     build_action_commands,
@@ -23,7 +23,9 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_REQUEST = ROOT / "led-request"
 DEFAULT_LOG = ROOT / "logs" / "led-daemon.log"
 DEFAULT_RAINBOW_MODE = "0x8a"
+DEFAULT_THINKING_STATE = "effect:gradient_rgbycmw"
 DEFAULT_WORKING_STATE = "effect:gradient_rgbycmw"
+DEFAULT_WAITING_STATE = "effect:blink_y"
 DEFAULT_DONE_STATE = "color:green"
 
 
@@ -45,11 +47,15 @@ def consume_request(path: Path) -> str | None:
 
 
 def state_for_request(request: str) -> str | None:
-    if request in {"working", "start"}:
+    if request in {"thinking", "think"}:
+        return os.environ.get("CODEX_LED_THINKING_STATE", DEFAULT_THINKING_STATE)
+    if request in {"working", "doing", "tool", "start"}:
         return os.environ.get(
             "CODEX_LED_WORKING_STATE",
             f"effect:{os.environ.get('CODEX_LED_RAINBOW_MODE', DEFAULT_RAINBOW_MODE)}",
         )
+    if request in {"waiting", "approval", "permission"}:
+        return os.environ.get("CODEX_LED_WAITING_STATE", DEFAULT_WAITING_STATE)
     if request in {"done", "green"}:
         return os.environ.get("CODEX_LED_DONE_STATE", DEFAULT_DONE_STATE)
     if request.startswith("action:"):

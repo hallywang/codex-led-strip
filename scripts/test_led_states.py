@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "scripts" / "runtime"
 sys.path.insert(0, str(RUNTIME))
 
-from codex_led_notify import load_env_file  # noqa: E402
+from codex_led_config import load_env_file  # noqa: E402
 from ledctl import (  # noqa: E402
     COLOR_VALUES,
     EFFECT_MODES,
